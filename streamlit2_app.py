@@ -1,13 +1,13 @@
 """VISION MATRIX - CNN image classifier (11 classes) + YOLO comparison.
 
 Put this file, CNNsession16.keras (and optionally yolo11m.pt) in the same folder, then run:
-    streamlit run streamlit_app.py
+    streamlit run streamlit2_app.py
 """
 from collections import Counter
 from pathlib import Path
 
+import cv2
 import numpy as np
-import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from PIL import Image, ImageEnhance, ImageFilter
@@ -15,10 +15,9 @@ from PIL import Image, ImageEnhance, ImageFilter
 BASE = Path(__file__).parent
 MODEL_CANDIDATES = [BASE / "CNNsession16.keras", BASE / "model" / "CNNsession16.keras"]
 YOLO_WEIGHTS = BASE / "yolo11m.pt"  # downloaded automatically by ultralytics if missing
-VAL_ACCURACY = 0.76                 # your validation accuracy (about 75-76%)
+TEST_ACCURACY = 0.719               # model.evaluate on the held-out test split (final epoch)
 
-# Alphabetical order = Keras flow_from_directory / image_dataset_from_directory default.
-# Verify with test images, or edit it live in the sidebar.
+# Alphabetical folder order, as in CNN_Training.ipynb (sorted(os.listdir(dataset))).
 DEFAULT_CLASSES = ["206", "bird", "carpet", "cat", "cellphone", "dog",
                    "fish", "horse", "laptop", "perfume", "sheep"]
 
@@ -79,6 +78,8 @@ with st.sidebar:
     with st.expander("Model settings"):
         norm = st.radio("Pixel scaling", ["Divide by 255", "None (0-255)"],
                         help="Must match training. If predictions look random, flip this.")
+        bgr = st.checkbox("BGR channel order (as in training)", value=True,
+                          help="The notebook loads images with OpenCV (BGR). Keep this on.")
         names_text = st.text_area("Class order (one per line)", "\n".join(DEFAULT_CLASSES), height=220)
 CLASSES = [c.strip() for c in names_text.splitlines() if c.strip()]
 
@@ -100,7 +101,13 @@ def edit(img, noise_std=None, seed=0):
 
 
 def predict(images):
-    batch = np.stack([np.asarray(i.convert("RGB").resize((W, H)), dtype=np.float32) for i in images])
+    arrs = []
+    for i in images:
+        a = np.asarray(i.convert("RGB"))
+        if bgr:  # training images were read with cv2.imread (BGR)
+            a = a[..., ::-1]
+        arrs.append(cv2.resize(np.ascontiguousarray(a), (W, H)).astype(np.float32))
+    batch = np.stack(arrs)
     if norm.startswith("Divide"):
         batch /= 255.0
     p = cnn.predict(batch, verbose=0)
@@ -169,7 +176,7 @@ with tab3:
     st.write("YOLO is pretrained on 80 everyday object types. My CNN is trained on my own 11 classes.")
     if st.button("Run both"):
         try:
-            res = load_yolo().predict(np.asarray(edited), verbose=False)[0]
+            res = load_yolo().predict(np.ascontiguousarray(np.asarray(edited)[..., ::-1]), verbose=False)[0]
             plotted = Image.fromarray(res.plot()[..., ::-1])
             found = Counter(res.names[int(c)] for c in res.boxes.cls)
         except Exception as e:
@@ -192,8 +199,8 @@ with tab3:
 
 with tab4:
     st.subheader("About")
-    st.metric("Validation accuracy", f"{VAL_ACCURACY*100:.0f}%")
-    st.write("5 convolution layers, batch norm and dropout, trained on 11 classes at "
+    st.metric("Test accuracy", f"{TEST_ACCURACY*100:.1f}%")
+    st.write("5 convolution layers, batch norm and dropout, trained on 11,957 images from 11 classes at "
              f"{W}x{H} pixels. Built with Python, TensorFlow/Keras, Ultralytics YOLO and Streamlit.")
     st.markdown("[HELIA TEHRANI LinkedIn](https://www.linkedin.com/in/helia-tehrani-3654b531b) · "
                 "[HELIA TEHRANI GitHub](https://github.com/heliatehrani)")
