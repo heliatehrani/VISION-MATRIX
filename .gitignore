@@ -1,0 +1,15 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.idea/
+.streamlit/secrets.toml
+.DS_Store
+Thumbs.db
+
+# Large model files
+
+# Dataset
+CNN/dataset/
+
+dataset/
